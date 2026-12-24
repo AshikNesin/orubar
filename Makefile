@@ -1,7 +1,7 @@
 APP        := build/OruBar.app
 BIN        := $(APP)/Contents/MacOS/OruBar
 SOURCES    := $(wildcard Sources/*.swift)
-RESOURCES  := Resources/Info.plist
+RESOURCES  := Resources/Info.plist Resources/AppIcon.icns
 
 # Put `SIGN_ID := <identity or SHA-1>` in local.mk (gitignored) to sign with your own
 # certificate; otherwise the app is ad-hoc signed. A stable identity matters here: with
@@ -15,7 +15,7 @@ VERSION    := $(shell /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionStri
 MIN_MACOS  := 15.0
 SWIFTFLAGS := -O -whole-module-optimization -swift-version 5 -module-cache-path build/cache
 
-.PHONY: all clean install run test release
+.PHONY: all clean install run test release icon
 
 all: $(BIN)
 
@@ -26,12 +26,13 @@ test:
 	./build/obj/tests
 
 $(BIN): $(SOURCES) $(RESOURCES)
-	@mkdir -p $(APP)/Contents/MacOS build/obj
+	@mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources build/obj
 	swiftc $(SWIFTFLAGS) -target arm64-apple-macos$(MIN_MACOS)  $(SOURCES) -o build/obj/OruBar-arm64
 	swiftc $(SWIFTFLAGS) -target x86_64-apple-macos$(MIN_MACOS) $(SOURCES) -o build/obj/OruBar-x86_64
 	lipo -create build/obj/OruBar-arm64 build/obj/OruBar-x86_64 -output $(BIN)
 	strip -x $(BIN)
 	cp Resources/Info.plist $(APP)/Contents/Info.plist
+	cp Resources/AppIcon.icns $(APP)/Contents/Resources/
 	codesign --force --sign "$(SIGN_ID)" $(APP)
 
 # Stops any running copy, installs to /Applications and starts the new build.
@@ -45,6 +46,11 @@ install: $(BIN)
 # Developer ID sign + notarize + staple a copy in build/release, then zip it for download.
 release: $(BIN)
 	@APP="$(APP)" RELEASE_ID="$(RELEASE_ID)" NOTARY_PROFILE="$(NOTARY_PROFILE)" VERSION="$(VERSION)" scripts/release.sh
+
+# Redraws Resources/AppIcon.icns from scripts/make-icon.swift. Only needed when the icon changes.
+icon:
+	swift scripts/make-icon.swift build/AppIcon.iconset
+	iconutil -c icns build/AppIcon.iconset -o Resources/AppIcon.icns
 
 run: $(BIN)
 	-pkill -x OruBar

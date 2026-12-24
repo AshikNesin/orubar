@@ -1,63 +1,68 @@
+<img src="assets/icon.svg" width="64" height="64" alt="">
+
 # OruBar
 
-*One icon. One shortcut. A quiet menu bar.*
+Hide every **menu bar icon** on macOS, and open any of them with **one shortcut**. Tiny, free and open source.
 
-OruBar is a small macOS menu bar manager. It does two things:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/menubar-dark.svg">
+  <img src="assets/menubar-light.svg" width="760" alt="A menu bar crowded with ten icons becomes a menu bar with one icon and OruBar's chevron">
+</picture>
 
-1. **Hides every menu bar icon by default.** Only the ones you choose stay visible.
-2. **Opens any hidden icon from a search panel.** Press a shortcut, type a few letters, press Return, and that app's own menu opens.
+OruBar hides everything in your menu bar except the icons you choose to keep. When you need a
+hidden one, press `⌥⇧Space`, type a few letters and press Return: that app's own menu opens, as if
+you had clicked its icon. "Oru" is Tamil for "one": one icon and one shortcut for the whole bar.
 
-It is a single ~550 KB native binary with no dependencies. While the bar is hidden it does nothing at all: no timers, no polling, no screen recording.
+## Install
 
-Requires macOS 15 or later.
+Download the zip from [Releases](https://github.com/AshikNesin/orubar/releases/latest) and move
+`OruBar.app` to Applications. Requires macOS 15 or later.
 
-## Build and run
+## Set up
 
-```sh
-make          # builds build/OruBar.app (universal: Apple Silicon + Intel)
-make run      # builds and launches it
-make install  # copies it to /Applications and launches it
-make test     # unit tests for the fuzzy matcher
-```
+1. Open **OruBar** from Applications. A `⌄` appears in the menu bar and every icon is shown once.
+2. Hold `⌘` and drag the icons you want to keep to the right of the thin line beside `⌄`.
+   Click anywhere else when you're done; the rest are hidden.
+3. Press `⌥⇧Space`. When macOS asks, turn on OruBar under System Settings → Privacy & Security →
+   Accessibility. OruBar needs it to find and click other apps' icons.
 
-Only the Xcode command line tools are needed. To sign with your own certificate, put `SIGN_ID := <identity>` in `local.mk`. With ad-hoc signing macOS forgets the Accessibility permission on every rebuild.
+## Use
 
-## Using it
-
-| Action | What it does |
-|---|---|
-| Click `⌄` in the menu bar, or press `⌥⇧Space` | Open the search panel |
-| `↑` `↓`, then `Return` | Open the selected item's menu |
-| `⌘Return` | Right-click the selected item |
-| `⌥`-click `⌄` | Show everything so you can arrange it |
+| Do this | To |
+| --- | --- |
+| Press `⌥⇧Space`, or click `⌄` | Search your menu bar icons |
+| Type, then `Return` | Open the selected icon's menu |
+| `⌘Return` | Right-click the selected icon |
+| `⌥`-click `⌄` | Show every icon, to rearrange what stays visible |
 | Right-click `⌄` | Settings and Quit |
 
-**Choosing what stays visible.** A thin line sits just left of OruBar's `⌄`. Everything left of that line is hidden. `⌥`-click `⌄` to show all icons, then hold `⌘` and drag the ones you want to keep to the right of the line. Click anywhere else when you are done.
+In Settings you can change the shortcut and have OruBar start at login. Quitting OruBar puts your
+menu bar back exactly as it was.
 
-**Permissions.** Hiding needs no permission. The search panel needs Accessibility (System Settings → Privacy & Security → Accessibility) to find the other apps' icons and click them.
+## Why OruBar
 
-Quitting OruBar puts the menu bar back exactly as it was.
-
-## How it works
-
-- **Hiding.** OruBar owns a divider item. To hide, it widens the divider and adds a few more wide spacers to its left, together wider than the screen. Older systems push everything further left off-screen; macOS 27 instead drops the leftmost items that no longer fit. Either way the icons left of the divider disappear, and the system does the work.
-- **Finding items.** When the panel opens, OruBar asks each running app for its menu bar extras through the Accessibility API. Nothing is scanned in the background.
-- **Opening an item.** A hidden item's menu would open off-screen, so OruBar briefly shows the bar, clicks the item, and hides the bar again when that menu closes.
-
-See [PRD.md](PRD.md) for the full design and what has been verified on which macOS version.
+- **Does nothing while idle.** No timers, no polling, no screen recording: 0% CPU until you press
+  the shortcut.
+- **About half a megabyte**, for Apple Silicon and Intel, with no dependencies.
+- **Hidden by default.** A newly installed app's icon starts hidden; you never have to tidy up.
+- **Opens the real menu.** OruBar clicks the icon for you, so every menu works as its app intended.
+- **Nothing to undo.** It changes no system settings. Quit it, or let it crash, and the bar is back.
 
 ## Troubleshooting
 
-Run it from a terminal with diagnostics:
+- **The search panel is empty or asks for access:** turn on OruBar under System Settings → Privacy &
+  Security → Accessibility.
+- **An icon I want is hidden:** `⌥`-click `⌄`, then `⌘`-drag that icon to the right of the thin line.
+- **The clock disappeared:** on recent macOS the clock is an ordinary icon. Drag it to the right of
+  the line like any other.
+- **Uninstall:** quit OruBar from its right-click menu and delete the app.
 
-```sh
-ORUBAR_DEBUG=1 build/OruBar.app/Contents/MacOS/OruBar
-```
+## More
 
-This logs item positions, what the scan found, and each click. In this mode `kill -USR1 <pid>` toggles the search panel and `kill -USR2 <pid>` toggles arrange mode.
-
-To start over as a new user: `defaults delete io.nesin.orubar`.
+- [How it works](docs/how-it-works.md)
+- [Building, signing and releasing](docs/development.md)
+- [Design notes](PRD.md)
 
 ## License
 
-MIT. Built by [Nesin Technologies LLP](https://nesin.io/orubar/).
+[MIT](LICENSE)
