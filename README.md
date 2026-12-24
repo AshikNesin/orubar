@@ -15,7 +15,11 @@ you had clicked its icon. "Oru" is Tamil for "one": one icon and one shortcut fo
 
 ## Install
 
-Download the zip from [Releases](https://github.com/AshikNesin/orubar/releases/latest) and move
+```sh
+brew install --cask AshikNesin/tap/orubar
+```
+
+Or download the zip from [Releases](https://github.com/AshikNesin/orubar/releases/latest) and move
 `OruBar.app` to Applications. Requires macOS 15 or later.
 
 ## Set up
@@ -55,7 +59,8 @@ menu bar back exactly as it was.
 - **An icon I want is hidden:** `⌥`-click `⌄`, then `⌘`-drag that icon to the right of the thin line.
 - **The clock disappeared:** on recent macOS the clock is an ordinary icon. Drag it to the right of
   the line like any other.
-- **Uninstall:** quit OruBar from its right-click menu and delete the app.
+- **Uninstall:** run `brew uninstall --cask orubar`, or quit OruBar from its right-click menu and
+  delete the app.
 
 ## More
 

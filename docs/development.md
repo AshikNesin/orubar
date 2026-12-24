@@ -55,4 +55,6 @@ prints Apple's log. The first notarization on a new certificate can take about h
 
 ## Publishing
 
-Create a GitHub release tagged `v<version>` with `build/release/OruBar-<version>.zip` attached.
+1. Create a GitHub release tagged `v<version>` with `build/release/OruBar-<version>.zip` attached.
+2. Update `version` and `sha256` in `Casks/orubar.rb` in
+   [AshikNesin/homebrew-tap](https://github.com/AshikNesin/homebrew-tap).
