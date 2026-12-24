@@ -19,24 +19,28 @@ final class MenuBarInvoker {
 
     init(hider: MenuBarHider) { self.hider = hider }
 
-    func activate(_ item: MenuBarItem, rightClick: Bool) {
+    /// `rehide` says the bar is only shown for this activation and should collapse again afterwards.
+    func activate(_ item: MenuBarItem, rightClick: Bool, rehide: Bool) {
         stopWatching()
         session += 1
         let current = session
         AXUIElementSetMessagingTimeout(item.element, 0.25)
-
-        // Already visible: no need to disturb the bar.
-        if let frame = AX.frame(item.element), AX.isOnScreen(frame), !hider.isHidden || frame.minX >= boundary {
-            click(item, at: frame, rightClick: rightClick)
-            return
-        }
-
-        let shouldRehide = hider.isHidden
+        let shouldRehide = rehide || hider.isHidden
         hider.reveal()
-        // Give the bar a moment to lay out again; until then items still report where they used to be.
+
+        // Give the bar a moment to lay out; until then items report where they used to be, or nothing.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             self?.waitUntilOnScreen(item.element, attemptsLeft: 12, previous: nil) { frame in
-                self?.proceed(item, frame: frame, session: current, rightClick: rightClick, shouldRehide: shouldRehide)
+                guard let self, self.session == current else { return }
+                if frame != nil {
+                    return self.proceed(item, frame: frame, session: current, rightClick: rightClick, shouldRehide: shouldRehide)
+                }
+                // The reference came from an earlier scan and went stale while the item was hidden.
+                MenuBarScanner.scan { found in
+                    let fresh = found.first { $0.key == item.key }
+                    let frame = fresh.flatMap { AX.frame($0.element) }.flatMap { AX.isOnScreen($0) ? $0 : nil }
+                    self.proceed(fresh ?? item, frame: frame, session: current, rightClick: rightClick, shouldRehide: shouldRehide)
+                }
             }
         }
     }
@@ -54,9 +58,6 @@ final class MenuBarInvoker {
         if shouldRehide { watchForDismissal(pid: item.pid) }
         click(item, at: frame, rightClick: rightClick)
     }
-
-    /// Items left of this x are hidden. Accessibility and Cocoa share the x axis.
-    private var boundary: CGFloat { hider.boundary ?? .greatestFiniteMagnitude }
 
     /// Calls back once the item reports the same on-screen frame twice in a row, or nil on timeout.
     private func waitUntilOnScreen(_ element: AXUIElement, attemptsLeft: Int, previous: CGRect?,
@@ -152,12 +153,14 @@ final class MenuBarInvoker {
     }
 
     private func menuEvent(opened: Bool) {
+        Shared.log("menu \(opened ? "opened" : "closed")")
         openMenus += opened ? 1 : -1
         if openMenus <= 0 { finish() }
     }
 
     private func finish() {
         guard observer != nil || monitor != nil || fallback != nil else { return }
+        Shared.log("re-hiding")
         stopWatching()
         // Let the menu finish closing before the bar shifts under it.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [hider] in hider.hide() }

@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let launcher = Launcher()
     private let hotKeys = HotKeyManager()
     private let settings = SettingsWindow()
+    /// True while the bar is shown only because the launcher is open.
+    private var revealedForLauncher = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A second copy would add a second divider and fight over the shortcut.
@@ -19,10 +21,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         buildMainMenu()
+        Shared.log("accessibility trusted: \(AXIsProcessTrusted())")
 
         hider.onClick = { [weak self] type, flags in self?.iconClicked(type, flags) }
         launcher.hiddenBoundary = { [weak self] in self?.hider.boundary }
-        launcher.onActivate = { [weak self] item, rightClick in self?.invoker.activate(item, rightClick: rightClick) }
+        launcher.onOpen = { [weak self] in
+            guard let self else { return }
+            self.revealedForLauncher = self.hider.isHidden
+            self.hider.reveal()
+        }
+        launcher.onClose = { [weak self] activating in
+            guard let self, !activating, self.revealedForLauncher else { return }
+            self.hider.hide()
+        }
+        launcher.onActivate = { [weak self] item, rightClick in
+            guard let self else { return }
+            self.invoker.activate(item, rightClick: rightClick, rehide: self.revealedForLauncher)
+        }
         launcher.onSettings = { [weak self] in self?.settings.show() }
         settings.onArrange = { [weak self] in self?.hider.beginArrange(showHint: false) }
         settings.onHotKeyChange = { [weak self] in self?.hotKeys.register($0) }
@@ -64,7 +79,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// so the UI can be driven from a script without Accessibility permission.
     private var debugSources: [DispatchSourceSignal] = []
     private func installDebugSignals() {
-        for (number, action) in [(SIGUSR1, { [weak self] in self?.launcher.toggle(anchor: nil) } as () -> Void),
+        for (number, action) in [(SIGUSR1, { [weak self] in
+            self?.launcher.toggle(anchor: nil)
+            // ORUBAR_DEBUG_PICK=<query> then chooses the first match, to exercise the click path.
+            guard let query = ProcessInfo.processInfo.environment["ORUBAR_DEBUG_PICK"] else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self?.launcher.debugPick(query) }
+        } as () -> Void),
                                  (SIGUSR2, { [weak self] in self?.hider.toggleArrange() })] {
             signal(number, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: number, queue: .main)

@@ -7,7 +7,7 @@
 **Required test targets:** macOS 15 (Sequoia) and macOS 27. Both must pass before any release.  
 **Author / Org:** Nesin Technologies LLP (`https://nesin.io/orubar/`)  
 **Reference Codebase:** `~/Code/orukey` (pure Swift + AppKit + `Makefile`, zero dependencies)  
-**Status:** v1.4, Phase 1 built. Hiding verified on macOS 27.2; launcher activation and macOS 15 still to verify (see §8).  
+**Status:** v1.5, Phase 1 built and released. Hiding and launcher activation verified on macOS 27.2; macOS 15 still to verify (see §8).  
 **Date:** December 24, 2026
 
 ---
@@ -277,9 +277,9 @@ Results so far. Launch with `ORUBAR_DEBUG=1` to log positions, scan results and 
 |---|---|---|
 | Does the hiding mechanism hide items and restore on quit? | **Yes**, with the spacer row (§6.3.1). The single long item does not. | Not yet tested |
 | Does seeding the preferred position place OruBar at the far right? | **Yes** | Not yet tested |
-| Does `AXExtrasMenuBar` enumeration return every item with usable frames? | Not yet tested (needs Accessibility granted to OruBar) | Not yet tested |
-| After reveal, does `AXPress` or a synthetic click open the menu in place? | Not yet tested | Not yet tested |
-| Does `kAXMenuClosedNotification` fire for status item menus? | Not yet tested | Not yet tested |
+| Does `AXExtrasMenuBar` enumeration return every item with usable frames? | **Yes, but only while the bar is shown.** Hidden items do not exist in Accessibility at all, so the launcher reveals the bar while it is open. System items are wrapped in an `AXGroup`. | Not yet tested |
+| After reveal, does `AXPress` or a synthetic click open the menu in place? | **Yes** (verified with Tailscale) | Not yet tested |
+| Does `kAXMenuClosedNotification` fire for status item menus? | `AXMenuOpened` fires; the close was not observed, and the bar re-hid through the outside-click path | Not yet tested |
 
 Measured on macOS 27.2 (Apple Silicon, 1920 pt display): 0.0% CPU while hidden (every thread blocked over a 10 s sample), 12–23 MB physical footprint, 551 KB universal binary.
 

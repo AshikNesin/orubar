@@ -100,10 +100,18 @@ enum MenuBarScanner {
         guard let bar = AX.element(app, "AXExtrasMenuBar") else { return [] }
         return AX.children(bar).compactMap { child in
             guard let frame = AX.frame(child), frame.width > 0, frame.height > 0 else { return nil }
-            let description = AX.string(child, kAXDescriptionAttribute)
-            let title = description.isEmpty ? AX.string(child, kAXTitleAttribute) : description
-            return Raw(appIndex: appIndex, element: child, title: title,
-                       identifier: AX.string(child, "AXIdentifier"), frame: frame)
+            // macOS 27 wraps each system item in a group; the item inside carries the label and takes the press.
+            var target = child
+            if AX.string(child, kAXRoleAttribute) == "AXGroup",
+               let inner = AX.children(child).first(where: { AX.string($0, kAXRoleAttribute) == "AXMenuBarItem" }) {
+                target = inner
+            }
+            var title = AX.string(target, kAXTitleAttribute)
+            if title.isEmpty { title = AX.string(target, kAXDescriptionAttribute) }
+            // "Wi‑Fi, connected, 3 bars" → "Wi‑Fi"
+            if let comma = title.firstIndex(of: ",") { title = String(title[..<comma]) }
+            return Raw(appIndex: appIndex, element: target, title: title,
+                       identifier: AX.string(target, "AXIdentifier"), frame: frame)
         }
     }
 
@@ -116,14 +124,17 @@ enum MenuBarScanner {
 
         return raws.enumerated().map { index, raw in
             let label = raw.title.isEmpty ? prettyIdentifier(raw.identifier) : raw.title
-            let name = isSystem && !label.isEmpty ? label : appName
+            let name = isSystem ? (label.isEmpty ? (systemNames[app.bundleIdentifier ?? ""] ?? appName) : label) : appName
             let detail = !isSystem && raws.count > 1 && label != appName ? label : ""
-            let icon = (isSystem ? symbol(for: raw.identifier + " " + raw.title) : nil) ?? app.icon
+            let icon = (isSystem ? symbol(for: "\(raw.identifier) \(raw.title) \(app.bundleIdentifier ?? "")") : nil) ?? app.icon
             return MenuBarItem(pid: app.processIdentifier, element: raw.element, name: name, detail: detail,
                                frame: raw.frame, icon: icon,
                                key: "\(app.bundleIdentifier ?? appName)|\(raw.identifier)|\(raw.title)|\(raws.count > 1 ? index : 0)")
         }
     }
+
+    /// System hosts whose single item has no label of its own.
+    private static let systemNames = ["com.apple.TextInputMenuAgent": "Input Sources"]
 
     /// "com.apple.menuextra.wifi" → "Wifi"
     private static func prettyIdentifier(_ identifier: String) -> String {
@@ -136,7 +147,7 @@ enum MenuBarScanner {
         ("wifi", "wifi"), ("wi-fi", "wifi"), ("wi‑fi", "wifi"), ("battery", "battery.75percent"),
         ("bluetooth", "dot.radiowaves.left.and.right"), ("sound", "speaker.wave.2.fill"),
         ("volume", "speaker.wave.2.fill"), ("clock", "clock"), ("focus", "moon.fill"),
-        ("nowplaying", "play.fill"), ("now playing", "play.fill"), ("screenmirroring", "rectangle.on.rectangle"),
+        ("nowplaying", "play.fill"), ("now-playing", "play.fill"), ("now playing", "play.fill"), ("screenmirroring", "rectangle.on.rectangle"),
         ("screen mirroring", "rectangle.on.rectangle"), ("keyboardbrightness", "light.max"),
         ("display", "display"), ("spotlight", "magnifyingglass"), ("siri", "mic.fill"),
         ("textinput", "keyboard"), ("input", "keyboard"), ("timemachine", "clock.arrow.circlepath"),

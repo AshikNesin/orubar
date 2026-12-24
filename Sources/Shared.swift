@@ -17,5 +17,7 @@ enum Shared {
         static let didFirstRun = "didFirstRun"
         static let hotKeyCode = "hotKeyCode"
         static let hotKeyModifiers = "hotKeyModifiers"
+        /// Seed that last placed the hidden-state spacers beside the divider.
+        static let spacerSeed = "spacerSeed"
     }
 }

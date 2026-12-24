@@ -14,6 +14,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var loginBox: NSButton!
     private var accessLabel: NSTextField!
     private var accessButton: NSButton!
+    private var accessButtons: NSStackView!
     private var refreshTimer: Timer?
 
     func show() {
@@ -43,6 +44,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         accessButton = NSButton(title: "Open Accessibility Settings…", target: self, action: #selector(openAccessibility))
         accessButton.bezelStyle = .rounded
         accessButton.controlSize = .small
+        // macOS does not always tell a running app that it has just been trusted.
+        let relaunchButton = NSButton(title: "Relaunch OruBar", target: self, action: #selector(relaunch))
+        relaunchButton.bezelStyle = .rounded
+        relaunchButton.controlSize = .small
+        relaunchButton.toolTip = "Use this if Accessibility is already turned on for OruBar"
+        accessButtons = NSStackView(views: [accessButton, relaunchButton])
+        accessButtons.spacing = 8
         let access = row("Accessibility", accessLabel)
 
         let arrange = NSButton(title: "Arrange Menu Bar Items…", target: self, action: #selector(arrangeItems))
@@ -56,13 +64,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
         let footer = LinkButton(title: "Built by Nesin Technologies LLP", url: URL(string: Shared.website)!)
 
-        let stack = NSStackView(views: [loginBox, shortcut, access, accessButton, arrange, note, footer])
+        let stack = NSStackView(views: [loginBox, shortcut, access, accessButtons, arrange, note, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
         stack.setCustomSpacing(8, after: access)
-        stack.setCustomSpacing(18, after: accessButton)
+        stack.setCustomSpacing(18, after: accessButtons)
         stack.setCustomSpacing(8, after: arrange)
         stack.setCustomSpacing(16, after: note)
         for view in [shortcut, access] {
@@ -97,7 +105,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let trusted = AXIsProcessTrusted()
         accessLabel.stringValue = trusted ? "✓ Granted" : "Needed for the launcher"
         accessLabel.textColor = trusted ? .secondaryLabelColor : .systemOrange
-        accessButton.isHidden = trusted
+        accessButtons.isHidden = trusted
     }
 
     // MARK: Actions
@@ -115,6 +123,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
         if let url = URL(string: Shared.accessibilitySettings) { NSWorkspace.shared.open(url) }
+    }
+
+    @objc private func relaunch() {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.arguments = ["-c", "sleep 0.6; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
+        try? task.run()
+        NSApp.terminate(nil)
     }
 
     @objc private func arrangeItems() {

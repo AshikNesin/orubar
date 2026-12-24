@@ -26,6 +26,11 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
 
     var onActivate: ((MenuBarItem, _ rightClick: Bool) -> Void)?
     var onSettings: (() -> Void)?
+    /// Called just before the panel appears. macOS 27 removes hidden items from Accessibility
+    /// entirely, so the app shows the bar for as long as the launcher is open.
+    var onOpen: (() -> Void)?
+    /// `activating` is true when an item was chosen, in which case the bar must stay shown for the click.
+    var onClose: ((_ activating: Bool) -> Void)?
     /// Right edge of OruBar's divider; items left of it are hidden.
     var hiddenBoundary: (() -> CGFloat?)?
 
@@ -38,6 +43,7 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
     private var top: CGFloat = 0
     private var closedAt = Date.distantPast
     private var outsideMonitor: Any?
+    private var scanID = 0
 
     var isOpen: Bool { panel != nil }
 
@@ -51,9 +57,10 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
         }
     }
 
-    func close() {
+    func close(activating: Bool = false) {
         guard let panel else { return }
         self.panel = nil
+        scanID += 1
         closedAt = Date()
         if let outsideMonitor { NSEvent.removeMonitor(outsideMonitor) }
         outsideMonitor = nil
@@ -63,11 +70,13 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
         table = nil
         listHeight = nil
         rows = []
+        onClose?(activating)
     }
 
     // MARK: Opening
 
     private func open(anchor: NSRect?) {
+        onOpen?()
         let panel = buildPanel()
         self.panel = panel
         rebuildRows()
@@ -79,14 +88,25 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
             self?.close()
         }
 
-        // Show the last-known list immediately, then replace it with a fresh scan.
+        // Show the last-known list immediately, then replace it once the revealed bar has settled.
+        // The second pass catches items that were slow to come back.
         guard AXIsProcessTrusted() else { return }
-        MenuBarScanner.scan { [weak self] found in
-            guard let self, self.isOpen else { return }
-            Shared.log("scan found \(found.count) items: \(found.map { "\($0.name)@\(Int($0.frame.minX))" })")
-            let selected = self.selectedRow?.item?.key
-            self.items = found
-            self.rebuildRows(selecting: selected)
+        scanID += 1
+        for delay in [0.3, 0.9] { scan(after: delay, id: scanID) }
+    }
+
+    private func scan(after delay: TimeInterval, id: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.isOpen, self.scanID == id else { return }
+            MenuBarScanner.scan { [weak self] found in
+                guard let self, self.isOpen, self.scanID == id else { return }
+                Shared.log("scan found \(found.count) items: \(found.map { "\($0.name)@\(Int($0.frame.minX))" })")
+                // A scan that ran before the bar finished reappearing must not shrink a good list.
+                guard found.count >= self.items.count || delay > 0.5 else { return }
+                let selected = self.selectedRow?.item?.key
+                self.items = found
+                self.rebuildRows(selecting: selected)
+            }
         }
     }
 
@@ -168,7 +188,7 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
     private func activate(row index: Int, rightClick: Bool) {
         guard rows.indices.contains(index), rows[index].selectable else { return }
         let row = rows[index]
-        close()
+        close(activating: row.item != nil)
         if let item = row.item {
             onActivate?(item, rightClick)
         } else {
@@ -177,6 +197,14 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
                 NSWorkspace.shared.open(url)
             }
         }
+    }
+
+    /// Debug only: type a query and choose the first result, as a user would.
+    func debugPick(_ query: String) {
+        guard isOpen else { return }
+        field.stringValue = query
+        rebuildRows()
+        activate(row: 0, rightClick: false)
     }
 
     // MARK: Keyboard

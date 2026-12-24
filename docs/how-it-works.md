@@ -21,21 +21,32 @@ the screen.
 The extra spacers only exist while the bar is hidden, so nothing can be dragged in between them.
 New apps add their icon at the far left, which is inside the hidden section.
 
+A new spacer goes where the system decides, based on a number it compares with values it keeps for
+every other item. Those values cannot be read and change when items are dragged, so OruBar never
+trusts the result: it creates the spacers 1 point wide, checks their real frames, and only widens
+them if they sit in one run immediately left of the divider. If they don't, it measures where that
+spot is with a row of throwaway items (about a second, and only after OruBar's own items have been
+moved) and remembers the answer.
+
 OruBar's icon and divider are interchangeable. If you drag them out of order, they swap roles, so
 the icon can never hide itself.
 
 ## Finding icons
 
-When the search panel opens, OruBar asks each running app for its menu bar extras through the
-Accessibility API (`MenuBarScanner.swift`). That gives the owning app, a title and a position for
-every icon. The panel appears straight away with the last list it knew and replaces it when the
-scan finishes. Nothing is scanned in the background.
+When the search panel opens, OruBar shows the whole bar and asks each running app for its menu bar
+extras through the Accessibility API (`MenuBarScanner.swift`). That gives the owning app, a title
+and a position for every icon. The panel appears straight away with the last list it knew and
+replaces it when the scan finishes. Nothing is scanned in the background.
+
+The bar has to be shown first because macOS 27 removes hidden items from Accessibility entirely:
+scanned while hidden, only the system's pinned items exist. Closing the panel hides the bar again.
 
 ## Opening an icon
 
-A hidden icon's menu would open off-screen, so OruBar (`MenuBarInvoker.swift`):
+The bar is already shown while the panel is open. When you choose an icon, OruBar
+(`MenuBarInvoker.swift`):
 
-1. Shows the whole bar.
+1. Keeps the bar shown.
 2. Waits for the icon to report a steady on-screen position.
 3. Presses it through Accessibility, or with a synthetic click if the app refuses that.
 4. Hides the bar again when the menu closes.

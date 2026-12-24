@@ -15,7 +15,7 @@ final class MenuBarHider {
     private static let lineName = "OruBarLine"
     private static let dividerLength: CGFloat = 10
     private static let arrangeTimeout: TimeInterval = 30
-    private static let settleDelay: TimeInterval = 0.12
+    private static let settleDelay: TimeInterval = 0.15
 
     /// Left click, right click and ⌥-click on the control icon are routed by the app delegate.
     var onClick: ((NSEvent.EventType, NSEvent.ModifierFlags) -> Void)?
@@ -26,7 +26,9 @@ final class MenuBarHider {
     private var icon: NSStatusItem!
     private var line: NSStatusItem!
     private var extras: [NSStatusItem] = []
-    private var generation = 0
+    private var probes: [NSStatusItem] = []
+    private var epoch = 0
+    private var serial = 0
     private var monitors: [Any] = []
     private var timeout: DispatchWorkItem?
     private var hint: NSPopover?
@@ -73,46 +75,130 @@ final class MenuBarHider {
 
     func hide() {
         guard !isArranging, !isHidden else { return }
-        let widths = NSScreen.screens.map(\.frame.width)
-        let narrowest = widths.min() ?? 1440, widest = widths.max() ?? 1440
-        // Stay well under the per-item limit, then use as many spacers as it takes to out-span the widest
-        // display. Narrower spacers also tile closer to the app menus, which is where macOS 27 puts its
-        // own "«" overflow marker.
-        let spacer = max(200, min(narrowest / 2 - 40, 400)).rounded(.down)
-        let count = Int((widest / spacer).rounded(.up)) + 1
-
-        // The extras go immediately left of the divider: seed them just past its saved position.
-        let base = UserDefaults.standard.double(forKey: Self.positionKey(Self.lineName))
-        generation = (generation + 1) % 4
-        extras = (1..<count).map { index in
-            let name = "OruBarSpacer\(index)-\(generation)"
-            seed(name, (base > 0 ? base : 2) + Double(index) * 0.001, overwrite: true)
-            return makeItem(name, length: 1)
-        }
-        line.button?.image = nil
         isHidden = true
-        // A spacer created at full width has nowhere to go and is left out of the bar entirely, so
-        // each one is placed while narrow and widened once the bar has laid it out.
-        let current = generation
-        after(Self.settleDelay) { [self] in
-            guard isHidden, generation == current else { return }
-            line.length = spacer
-            extras.forEach { $0.length = spacer }
-            after(0.5) { [self] in Shared.log("hidden with \(count) × \(Int(spacer)): \(describe())") }
+        epoch += 1
+        let current = epoch
+        line.button?.image = nil
+
+        // First try where the spacers went last time; if the bar has been rearranged since, measure again.
+        let saved = UserDefaults.standard.double(forKey: Shared.Key.spacerSeed)
+        placeExtras(seed: saved > 0 ? saved : 2, epoch: current) { [self] placed in
+            if placed { return widen() }
+            Shared.log("spacers did not land beside the divider: measuring")
+            findSeed(low: 0, high: 20_000, rounds: 7, epoch: current) { [self] seed in
+                guard let seed else { return widen() }
+                UserDefaults.standard.set(seed, forKey: Shared.Key.spacerSeed)
+                placeExtras(seed: seed, epoch: current) { [self] _ in widen() }
+            }
         }
     }
 
     func reveal() {
         guard isHidden else { return }
-        for item in extras {
+        epoch += 1
+        remove(&extras)
+        remove(&probes)
+        line.button?.image = Self.dividerImage
+        line.length = Self.dividerLength
+        isHidden = false
+    }
+
+    /// Stay well under the per-item limit, then use as many spacers as it takes to out-span the widest
+    /// display. Narrower spacers also tile closer to the app menus, which is where macOS 27 puts its
+    /// own "«" overflow marker.
+    private var spacerPlan: (length: CGFloat, count: Int) {
+        let widths = NSScreen.screens.map(\.frame.width)
+        let narrowest = widths.min() ?? 1440, widest = widths.max() ?? 1440
+        let length = max(200, min(narrowest / 2 - 40, 400)).rounded(.down)
+        return (length, Int((widest / length).rounded(.up)) + 1)
+    }
+
+    /// Creates the extra spacers, narrow, and reports whether they landed in one run immediately left
+    /// of the divider. A spacer anywhere else would hide the wrong icons, so misplaced ones are removed.
+    ///
+    /// A new item's place is decided by a seed number compared against values the system keeps for
+    /// every other item. Those values are not readable and change when items are dragged, so the
+    /// result is always checked against the real frames.
+    private func placeExtras(seed: Double, epoch current: Int, completion: @escaping (Bool) -> Void) {
+        extras = (1..<spacerPlan.count).map { makeSeeded(seed + Double($0) * 0.0001) }
+        whenSettled(extras, epoch: current) { [self] in
+            var edge = line.button?.window?.frame.minX ?? -1
+            var placed = edge >= 0
+            for frame in extras.compactMap({ $0.button?.window?.frame }).sorted(by: { $0.minX > $1.minX }) where placed {
+                placed = frame.width > 0 && abs(frame.maxX - edge) <= 2
+                edge = frame.minX
+            }
+            if !placed {
+                Shared.log("seed \(seed): spacers at \(extras.map { Int($0.button?.window?.frame.minX ?? -1) }), divider at \(Int(line.button?.window?.frame.minX ?? -1))")
+                remove(&extras)
+            }
+            completion(placed)
+        }
+    }
+
+    /// Finds a seed that puts a new item immediately left of the divider, by placing a row of
+    /// throwaway items across the range and narrowing to the pair that straddles the divider.
+    /// Takes about a second; only needed after OruBar's own items have been dragged.
+    private func findSeed(low: Double, high: Double, rounds: Int, epoch current: Int, completion: @escaping (Double?) -> Void) {
+        let seeds = (1...8).map { low + (high - low) * Double($0) / 8 }
+        probes = seeds.map(makeSeeded)
+        whenSettled(probes, epoch: current) { [self] in
+            let edge = line.button?.window?.frame.minX ?? -1
+            let isLeft = probes.map { ($0.button?.window?.frame.maxX ?? .greatestFiniteMagnitude) <= edge + 2 }
+            remove(&probes)
+            // Larger seeds sit further left, so the answers must read right…right, left…left.
+            guard edge >= 0, let first = isLeft.firstIndex(of: true), !isLeft[first...].contains(false) else {
+                Shared.log("could not measure a spacer position: \(isLeft)")
+                return completion(nil)
+            }
+            let newLow = first == 0 ? low : seeds[first - 1], newHigh = seeds[first]
+            if rounds <= 1 || newHigh - newLow < 0.01 { return completion(newHigh) }
+            // Removed items take a moment to leave the bar.
+            after(0.05) { [self] in
+                guard epoch == current else { return }
+                findSeed(low: newLow, high: newHigh, rounds: rounds - 1, epoch: current, completion: completion)
+            }
+        }
+    }
+
+    /// Runs `work` once the bar has finished laying out the given new items: every frame is real and
+    /// has stopped moving. A fixed delay is not enough, since several new items take longer than one.
+    private func whenSettled(_ items: [NSStatusItem], epoch current: Int, previous: [NSRect] = [], steady: Int = 0,
+                             attemptsLeft: Int = 30, _ work: @escaping () -> Void) {
+        after(steady == 0 && previous.isEmpty ? Self.settleDelay : 0.05) { [self] in
+            guard epoch == current else { return }
+            let frames = items.map { $0.button?.window?.frame ?? .zero } + [line.button?.window?.frame ?? .zero]
+            let isSteady = frames == previous && frames.allSatisfy { $0.width > 0 }
+            if (isSteady && steady >= 1) || attemptsLeft <= 0 { return work() }
+            whenSettled(items, epoch: current, previous: frames, steady: isSteady ? steady + 1 : 0,
+                        attemptsLeft: attemptsLeft - 1, work)
+        }
+    }
+
+    private func widen() {
+        let plan = spacerPlan
+        line.length = plan.length
+        extras.forEach { $0.length = plan.length }
+        after(0.5) { [self] in Shared.log("hidden with \(extras.count + 1) × \(Int(plan.length)): \(describe())") }
+    }
+
+    /// A spacer created at full width has nowhere to go and is left out of the bar entirely, so each
+    /// one starts 1 point wide. Names are not reused straight away: removing an item clears its saved
+    /// position a moment later, which would wipe the seed of a new item with the same name.
+    private func makeSeeded(_ position: Double) -> NSStatusItem {
+        serial = (serial + 1) % 512
+        let name = "OruBarSpacer\(serial)"
+        seed(name, position, overwrite: true)
+        return makeItem(name, length: 1)
+    }
+
+    private func remove(_ items: inout [NSStatusItem]) {
+        for item in items {
             let name = item.autosaveName ?? ""
             NSStatusBar.system.removeStatusItem(item)
             UserDefaults.standard.removeObject(forKey: Self.positionKey(name))
         }
-        extras.removeAll()
-        line.button?.image = Self.dividerImage
-        line.length = Self.dividerLength
-        isHidden = false
+        items.removeAll()
     }
 
     // MARK: Arrange mode

@@ -11,7 +11,8 @@ Hide every **menu bar icon** on macOS, and open any of them with **one shortcut*
 
 OruBar hides everything in your menu bar except the icons you choose to keep. When you need a
 hidden one, press `⌥⇧Space`, type a few letters and press Return: that app's own menu opens, as if
-you had clicked its icon. "Oru" is Tamil for "one": one icon and one shortcut for the whole bar.
+you had clicked its icon. The hidden icons show while the search panel is open and tuck away again
+when you're done. "Oru" is Tamil for "one": one icon and one shortcut for the whole bar.
 
 ## Install
 
@@ -55,7 +56,7 @@ menu bar back exactly as it was.
 ## Troubleshooting
 
 - **The search panel is empty or asks for access:** turn on OruBar under System Settings → Privacy &
-  Security → Accessibility.
+  Security → Accessibility. If it is already on, open OruBar's Settings and click **Relaunch OruBar**.
 - **An icon I want is hidden:** `⌥`-click `⌄`, then `⌘`-drag that icon to the right of the thin line.
 - **The clock disappeared:** on recent macOS the clock is an ordinary icon. Drag it to the right of
   the line like any other.
