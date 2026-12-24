@@ -3,7 +3,7 @@ import Foundation
 /// Names shared across the app.
 enum Shared {
     static let bundleID = "io.nesin.orubar"
-    static let website = "https://nesin.io/orubar/"
+    static let website = "https://github.com/AshikNesin/orubar"
     static let accessibilitySettings =
         "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 

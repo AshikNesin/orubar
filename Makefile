@@ -15,7 +15,7 @@ VERSION    := $(shell /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionStri
 MIN_MACOS  := 15.0
 SWIFTFLAGS := -O -whole-module-optimization -swift-version 5 -module-cache-path build/cache
 
-.PHONY: all clean install run test release icon
+.PHONY: all clean install run test testbuild release icon
 
 all: $(BIN)
 
@@ -34,6 +34,18 @@ $(BIN): $(SOURCES) $(RESOURCES)
 	cp Resources/Info.plist $(APP)/Contents/Info.plist
 	cp Resources/AppIcon.icns $(APP)/Contents/Resources/
 	codesign --force --sign "$(SIGN_ID)" $(APP)
+
+# A copy with the scripted input driver from Sources/DebugTools.swift compiled in, for end-to-end
+# testing. Signed like the normal build so it shares the Accessibility grant. Never ship this one.
+TESTAPP := build/test/OruBar.app
+testbuild: $(SOURCES) $(RESOURCES)
+	@mkdir -p $(TESTAPP)/Contents/MacOS $(TESTAPP)/Contents/Resources build/obj
+	swiftc $(SWIFTFLAGS) -D DEBUG_TOOLS $(SOURCES) -o $(TESTAPP)/Contents/MacOS/OruBar
+	cp Resources/Info.plist $(TESTAPP)/Contents/Info.plist
+	cp Resources/AppIcon.icns $(TESTAPP)/Contents/Resources/
+	codesign --force --sign "$(SIGN_ID)" $(TESTAPP)
+	@printf 'import Foundation\nDistributedNotificationCenter.default().postNotificationName(.init("io.nesin.orubar.debug"), object: CommandLine.arguments.dropFirst().joined(separator: " "), userInfo: nil, deliverImmediately: true)\nRunLoop.current.run(until: Date().addingTimeInterval(0.1))\n' > build/obj/dbg.swift
+	swiftc -module-cache-path build/cache build/obj/dbg.swift -o build/obj/dbg
 
 # Stops any running copy, installs to /Applications and starts the new build.
 install: $(BIN)

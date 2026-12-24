@@ -21,6 +21,28 @@ make icon       # redraw Resources/AppIcon.icns after changing scripts/make-icon
 make clean
 ```
 
+## Testing end to end
+
+`make test` covers the search ranking. Everything else needs a real menu bar, so there is a scripted
+driver for it:
+
+```sh
+make testbuild
+open --env ORUBAR_DEBUG=1 --stderr /tmp/orubar.log build/test/OruBar.app
+build/obj/dbg hotkey          # press the launcher shortcut
+build/obj/dbg "type tail"     # type into the search field
+build/obj/dbg enter           # or "enter cmd" for a right-click
+build/obj/dbg "key 53"        # any key code; 53 is Esc
+build/obj/dbg icon            # click OruBar's icon; "icon opt", "icon right"
+build/obj/dbg state           # log what the app thinks is on screen
+```
+
+The driver (`Sources/DebugTools.swift`) posts real key and mouse events through OruBar's own
+Accessibility grant. It is only compiled into `make testbuild`, never into a normal or release
+build, and it refuses to type unless the launcher has the keyboard.
+
+`ORUBAR_DEBUG=1` on its own makes any build log what it is doing to stderr.
+
 ## Signing a local build
 
 By default the app is ad-hoc signed, so macOS ties the Accessibility permission to that exact

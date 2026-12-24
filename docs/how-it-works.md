@@ -49,10 +49,16 @@ The bar is already shown while the panel is open. When you choose an icon, OruBa
 1. Keeps the bar shown.
 2. Waits for the icon to report a steady on-screen position.
 3. Presses it through Accessibility, or with a synthetic click if the app refuses that.
-4. Hides the bar again when the menu closes.
+4. Hides the bar again when whatever the icon opened has gone away.
 
-Step 4 does not poll. It listens for the owning app's "menu closed" notification, for the next click
-outside that app's windows, and has a single 60-second fallback.
+For step 4, OruBar notes which menus, popovers and panels are on screen just before the click. Any
+that appear afterwards belong to the icon, and the bar hides once they are gone, or on a click
+somewhere else. If nothing appears within a second and a half, the bar hides anyway. The window
+list is checked four times a second, and only between the click and the hide. This replaced
+listening for "menu closed" Accessibility notifications, which most apps never send.
+
+Right-click, and left-click for the few apps that refuse an Accessibility press, use a synthetic
+mouse click; the pointer is put back afterwards.
 
 ## Staying safe
 

@@ -124,12 +124,13 @@ enum MenuBarScanner {
 
         return raws.enumerated().map { index, raw in
             let label = raw.title.isEmpty ? prettyIdentifier(raw.identifier) : raw.title
-            let name = isSystem ? (label.isEmpty ? (systemNames[app.bundleIdentifier ?? ""] ?? appName) : label) : appName
+            // A fixed name wins: the input menu reports whichever of its menu items it showed last.
+            let name = isSystem ? (systemNames[app.bundleIdentifier ?? ""] ?? (label.isEmpty ? appName : label)) : appName
             let detail = !isSystem && raws.count > 1 && label != appName ? label : ""
             let icon = (isSystem ? symbol(for: "\(raw.identifier) \(raw.title) \(app.bundleIdentifier ?? "")") : nil) ?? app.icon
             return MenuBarItem(pid: app.processIdentifier, element: raw.element, name: name, detail: detail,
                                frame: raw.frame, icon: icon,
-                               key: "\(app.bundleIdentifier ?? appName)|\(raw.identifier)|\(raw.title)|\(raws.count > 1 ? index : 0)")
+                               key: "\(app.bundleIdentifier ?? appName)|\(raw.identifier)|\(raws.count > 1 ? index : 0)")
         }
     }
 

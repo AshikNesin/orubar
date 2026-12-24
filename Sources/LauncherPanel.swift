@@ -40,6 +40,11 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
     private var listHeight: NSLayoutConstraint!
     private var rows: [Row] = []
     private var items: [MenuBarItem] = []
+    /// Which items sat left of the divider at the last scan. Kept from the scan, not worked out
+    /// live: while the bar is still sliding open the frames are in between two layouts.
+    private var hiddenKeys: Set<String> = []
+    /// Whether the selection is the user's choice; if not, a refreshed list selects its first row.
+    private var userSelected = false
     private var top: CGFloat = 0
     private var closedAt = Date.distantPast
     private var outsideMonitor: Any?
@@ -76,6 +81,7 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
     // MARK: Opening
 
     private func open(anchor: NSRect?) {
+        userSelected = false
         onOpen?()
         let panel = buildPanel()
         self.panel = panel
@@ -85,6 +91,7 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
         panel.makeFirstResponder(field)
 
         outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Shared.log("click outside the launcher")
             self?.close()
         }
 
@@ -95,6 +102,20 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
         for delay in [0.3, 0.9] { scan(after: delay, id: scanID) }
     }
 
+    /// Fills the list ahead of the first open, so it never starts empty.
+    func prime(completion: @escaping () -> Void) {
+        guard AXIsProcessTrusted() else { return completion() }
+        MenuBarScanner.scan { [weak self] found in
+            if let self, self.items.isEmpty {
+                let boundary = self.hiddenBoundary?() ?? .greatestFiniteMagnitude
+                self.hiddenKeys = Set(found.filter { $0.frame.minX < boundary }.map(\.key))
+                self.items = found
+                Shared.log("primed with \(found.count) items")
+            }
+            completion()
+        }
+    }
+
     private func scan(after delay: TimeInterval, id: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.isOpen, self.scanID == id else { return }
@@ -103,9 +124,10 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
                 Shared.log("scan found \(found.count) items: \(found.map { "\($0.name)@\(Int($0.frame.minX))" })")
                 // A scan that ran before the bar finished reappearing must not shrink a good list.
                 guard found.count >= self.items.count || delay > 0.5 else { return }
-                let selected = self.selectedRow?.item?.key
+                let boundary = self.hiddenBoundary?() ?? .greatestFiniteMagnitude
+                self.hiddenKeys = Set(found.filter { $0.frame.minX < boundary }.map(\.key))
                 self.items = found
-                self.rebuildRows(selecting: selected)
+                self.rebuildRows(selecting: self.userSelected ? self.selectedRow?.item?.key : nil)
             }
         }
     }
@@ -145,14 +167,13 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
                         detail: "Needed to open items",
                         icon: NSImage(systemSymbolName: "lock.shield", accessibilityDescription: nil))]
         } else {
-            let boundary = hiddenBoundary?() ?? .greatestFiniteMagnitude
             // Hidden items first; within each group, nearest to the icon first.
-            let hidden = items.filter { $0.frame.minX < boundary }
-            let visible = items.filter { $0.frame.minX >= boundary }.sorted { $0.frame.minX < $1.frame.minX }
+            let hidden = items.filter { hiddenKeys.contains($0.key) }
+            let visible = items.filter { !hiddenKeys.contains($0.key) }.sorted { $0.frame.minX < $1.frame.minX }
             let ranked = FuzzyMatcher.rank(query, hidden + visible) { $0.searchText }
             rows = ranked.map { item in
                 Row(item: item, title: item.name, detail: item.detail,
-                    tag: item.frame.minX >= boundary ? "Visible" : "", icon: item.icon)
+                    tag: hiddenKeys.contains(item.key) ? "" : "Visible", icon: item.icon)
             }
             if rows.isEmpty {
                 rows = [Row(item: nil, title: items.isEmpty ? "Looking for menu bar items…" : "No matches", selectable: false)]
@@ -181,6 +202,7 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
 
     private func moveSelection(by delta: Int) {
         guard !rows.isEmpty else { return }
+        userSelected = true
         let current = table.selectedRow < 0 ? (delta > 0 ? -1 : rows.count) : table.selectedRow
         select((current + delta + rows.count) % rows.count)
     }
@@ -207,9 +229,21 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
         activate(row: 0, rightClick: false)
     }
 
+    #if DEBUG_TOOLS
+    var debugState: String {
+        guard let panel else { return "launcher=closed" }
+        let list = rows.enumerated().map { "\($0 == table.selectedRow ? "*" : "")\($1.title)\($1.detail.isEmpty ? "" : "/" + $1.detail)\($1.tag.isEmpty ? "" : "[v]")" }
+        return "launcher=open key=\(panel.isKeyWindow) frame=\(panel.frame) query='\(field.stringValue)' rows=\(list)"
+    }
+    #endif
+
     // MARK: Keyboard
 
-    func controlTextDidChange(_ obj: Notification) { rebuildRows() }
+    func controlTextDidChange(_ obj: Notification) {
+        Shared.log("query: \(field.stringValue)")
+        userSelected = false
+        rebuildRows()
+    }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
@@ -217,7 +251,9 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
         case #selector(NSResponder.moveUp(_:)): moveSelection(by: -1)
         case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertLineBreak(_:)):
             activate(row: table.selectedRow, rightClick: false)
-        case #selector(NSResponder.cancelOperation(_:)): close()
+        case #selector(NSResponder.cancelOperation(_:)):
+            Shared.log("esc")
+            close()
         case #selector(NSResponder.insertTab(_:)): moveSelection(by: 1)
         case #selector(NSResponder.insertBacktab(_:)): moveSelection(by: -1)
         default: return false
@@ -265,7 +301,10 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
 
     @objc private func rowClicked() { activate(row: table.clickedRow, rightClick: false) }
 
-    func windowDidResignKey(_ notification: Notification) { close() }
+    func windowDidResignKey(_ notification: Notification) {
+        Shared.log("launcher lost key: active=\(NSApp.isActive) keyWindow=\(String(describing: NSApp.keyWindow)) front=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?") event=\(String(describing: NSApp.currentEvent?.type.rawValue))")
+        close()
+    }
 
     // MARK: Building
 
@@ -324,11 +363,13 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
         table.target = self
         table.action = #selector(rowClicked)
         table.onRightClick = { [weak self] in self?.activate(row: $0, rightClick: true) }
+        table.onHover = { [weak self] in self?.userSelected = true }
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.scrollerStyle = .overlay
+        // No scroller: with "always show scroll bars" it becomes a permanent dark strip. The selection
+        // already shows where you are.
+        scroll.hasVerticalScroller = false
         scroll.automaticallyAdjustsContentInsets = false
         scroll.contentInsets = NSEdgeInsets(top: Layout.listPadding, left: 0, bottom: Layout.listPadding, right: 0)
 
@@ -406,6 +447,7 @@ private final class KeyPanel: NSPanel {
 /// Follows the mouse with the selection and reports right-clicks. Never takes focus from the search field.
 private final class LauncherTable: NSTableView {
     var onRightClick: ((Int) -> Void)?
+    var onHover: (() -> Void)?
     private var tracking: NSTrackingArea?
 
     override var acceptsFirstResponder: Bool { false }
@@ -418,10 +460,18 @@ private final class LauncherTable: NSTableView {
         tracking = area
     }
 
+    /// Where the pointer was when the panel appeared. A panel that opens under a resting pointer
+    /// must not let it pick a row; only real movement counts.
+    var restingPointer = NSEvent.mouseLocation
+
     override func mouseMoved(with event: NSEvent) {
+        let pointer = NSEvent.mouseLocation
+        guard abs(pointer.x - restingPointer.x) > 2 || abs(pointer.y - restingPointer.y) > 2 else { return }
+        restingPointer = NSPoint(x: -10_000, y: -10_000)
         let index = row(at: convert(event.locationInWindow, from: nil))
         guard index >= 0, index != selectedRow, delegate?.tableView?(self, shouldSelectRow: index) != false else { return }
         selectRowIndexes([index], byExtendingSelection: false)
+        onHover?()
     }
 
     override func rightMouseDown(with event: NSEvent) {

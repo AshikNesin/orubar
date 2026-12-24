@@ -19,6 +19,8 @@ final class MenuBarHider {
 
     /// Left click, right click and ⌥-click on the control icon are routed by the app delegate.
     var onClick: ((NSEvent.EventType, NSEvent.ModifierFlags) -> Void)?
+    /// Runs once at launch while every item is still showing; call its argument when done.
+    var whileShown: ((@escaping () -> Void) -> Void)?
 
     private(set) var isHidden = false
     private(set) var isArranging = false
@@ -67,7 +69,10 @@ final class MenuBarHider {
         after(0.4) { [self] in
             Shared.log("started: \(describe())")
             ensureOrder()
-            if arrangeFirst { beginArrange(showHint: true) } else { hide() }
+            if arrangeFirst { return beginArrange(showHint: true) }
+            // The bar is fully shown at this point, the one moment a scan costs the user nothing.
+            guard let whileShown else { return hide() }
+            whileShown { [self] in hide() }
         }
     }
 
@@ -213,6 +218,7 @@ final class MenuBarHider {
         guard !isArranging else { return }
         reveal()
         isArranging = true
+        line.button?.image = Self.arrangeDividerImage
 
         if let m = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
             guard let self else { return }
@@ -230,6 +236,7 @@ final class MenuBarHider {
     func endArrange() {
         guard isArranging else { return }
         isArranging = false
+        line.button?.image = Self.dividerImage
         monitors.forEach(NSEvent.removeMonitor)
         monitors.removeAll()
         timeout?.cancel()
@@ -252,7 +259,7 @@ final class MenuBarHider {
         let label = NSTextField(wrappingLabelWithString:
             "Everything left of the thin line beside this icon gets hidden.\n\n"
             + "Hold ⌘ and drag the icons you want to keep to the right of the line.\n\n"
-            + "Click anywhere else when you're done. ⌥-click this icon to arrange again later.")
+            + "Click anywhere else when you're done. ⌥\u{2011}click this icon to arrange again later.")
         label.preferredMaxLayoutWidth = 260
         label.translatesAutoresizingMaskIntoConstraints = false
         let view = NSView()
@@ -337,7 +344,9 @@ final class MenuBarHider {
 
     @objc private func clicked() {
         let event = NSApp.currentEvent
-        onClick?(event?.type ?? .leftMouseUp, event?.modifierFlags ?? [])
+        Shared.log("icon clicked: type=\(event?.type.rawValue ?? 0) eventFlags=\(event?.modifierFlags.rawValue ?? 0) liveFlags=\(NSEvent.modifierFlags.rawValue)")
+        // The click can arrive without its modifiers, so the keys held right now count too.
+        onClick?(event?.type ?? .leftMouseUp, (event?.modifierFlags ?? []).union(NSEvent.modifierFlags))
     }
 
     private func describe() -> String {
@@ -353,6 +362,15 @@ final class MenuBarHider {
         }
         image.isTemplate = true
         return image
+    }()
+
+    /// While arranging, the divider is what the user is aiming for, so it is drawn bold and in colour.
+    private static let arrangeDividerImage: NSImage = {
+        NSImage(size: NSSize(width: 4, height: 18), flipped: false) { rect in
+            NSColor.controlAccentColor.setFill()
+            NSBezierPath(roundedRect: NSRect(x: 1, y: 0, width: 2, height: rect.height), xRadius: 1, yRadius: 1).fill()
+            return true
+        }
     }()
 
     /// True when a point (Cocoa screen coordinates) lies in a display's menu bar strip.

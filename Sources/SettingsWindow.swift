@@ -30,6 +30,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         window = nil
     }
 
+    #if DEBUG_TOOLS
+    var debugState: String {
+        guard let window else { return "closed" }
+        return "open frame=\(window.frame) key=\(window.isKeyWindow) access='\(accessLabel.stringValue)'"
+    }
+    #endif
+
     // MARK: UI
 
     private func build() {

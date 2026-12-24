@@ -25,9 +25,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         hider.onClick = { [weak self] type, flags in self?.iconClicked(type, flags) }
         launcher.hiddenBoundary = { [weak self] in self?.hider.boundary }
+        hider.whileShown = { [weak self] done in
+            guard let self else { return done() }
+            self.launcher.prime(completion: done)
+        }
         launcher.onOpen = { [weak self] in
             guard let self else { return }
-            self.revealedForLauncher = self.hider.isHidden
+            // Whatever was holding the bar open before, the launcher takes over and hides it on close.
+            if self.hider.isArranging { self.hider.endArrange() }
+            let pending = self.invoker.cancel()
+            self.revealedForLauncher = self.hider.isHidden || pending
             self.hider.reveal()
         }
         launcher.onClose = { [weak self] activating in
@@ -47,6 +54,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         hotKeys.handler = { [weak self] in self?.launcher.toggle(anchor: nil) }
         if Shared.debug { installDebugSignals() }
+        #if DEBUG_TOOLS
+        DebugTools.install { [weak self] in self?.debugCommand($0) }
+        #endif
         hotKeys.register(.load())
 
         // First launch: show everything once and explain how to keep items visible.
@@ -93,6 +103,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             debugSources.append(source)
         }
     }
+
+    #if DEBUG_TOOLS
+    private func debugCommand(_ parts: [String]) {
+        let argument = parts.count > 1 ? parts[1] : ""
+        switch parts.first ?? "" {
+        case "hotkey":
+            let hotKey = HotKey.load()
+            DebugTools.key(CGKeyCode(hotKey.keyCode), flags: CGEventFlags(rawValue: UInt64(hotKey.cocoaModifiers.rawValue)))
+        case "key":
+            let words = argument.split(separator: " ")
+            DebugTools.key(CGKeyCode(words.first.flatMap { UInt16($0) } ?? 0), flags: DebugTools.flags(argument))
+        // Typing is only sent while the launcher has the keyboard, so a test can never type into
+        // whatever app the person at the machine is using.
+        case "type", "enter":
+            guard launcher.debugState.contains("key=true") else { return Shared.log("skipped: launcher is not key") }
+            if parts[0] == "type" { DebugTools.type(argument) } else { DebugTools.key(36, flags: DebugTools.flags(argument)) }
+        case "click":
+            if let point = DebugTools.point(argument) {
+                DebugTools.click(point, right: argument.contains("right"), flags: DebugTools.flags(argument))
+            }
+        case "move": if let point = DebugTools.point(argument) { DebugTools.move(point) }
+        case "icon":
+            // Cocoa frame → global display coordinates.
+            guard let frame = hider.controlFrame, let primary = NSScreen.screens.first else { return }
+            DebugTools.click(CGPoint(x: frame.midX, y: primary.frame.maxY - frame.midY),
+                             right: argument.contains("right"), flags: DebugTools.flags(argument))
+        case "settings": settings.show()
+        case "state":
+            Shared.log("state: hidden=\(hider.isHidden) arranging=\(hider.isArranging) \(launcher.debugState) settings=\(settings.debugState)")
+        default: Shared.log("unknown debug command")
+        }
+    }
+    #endif
 
     // MARK: Menus
 
